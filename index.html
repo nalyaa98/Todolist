@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My Daily Planner</title>
+<style>
+:root{--bg:#f5f6fa;--card:#fff;--text:#1d2130;--muted:#6b7285;--line:#e4e7ef;--accent:#4c6ef5;--good:#0f9d82;--bad:#d9455f}
+@media (prefers-color-scheme:dark){:root{--bg:#12141c;--card:#1b1e29;--text:#e8eaf2;--muted:#9097ac;--line:#2b2f3e;--accent:#748ffc}}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--text);line-height:1.45}
+.wrap{max-width:900px;margin:0 auto;padding:16px 16px 60px}
+h1{font-size:1.5rem;margin:8px 0 4px}
+h2{font-size:1.1rem;margin:0 0 10px}
+h3{font-size:.95rem;margin:14px 0 6px}
+.sub{color:var(--muted);font-size:.9rem;margin-bottom:14px}
+nav{display:flex;gap:6px;flex-wrap:wrap;margin:12px 0 16px}
+nav button{flex:1;min-width:100px;padding:10px 12px;border:1px solid var(--line);background:var(--card);color:var(--text);border-radius:10px;font-size:.95rem;cursor:pointer}
+nav button.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:14px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.between{justify-content:space-between}
+input,select,textarea,button{font:inherit}
+input[type=text],input[type=number],input[type=date],input[type=time],select,textarea{padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--text);min-width:0}
+textarea{width:100%;min-height:70px;resize:vertical}
+input.grow{flex:1;min-width:140px}
+.btn{padding:9px 14px;border:1px solid var(--line);background:var(--card);color:var(--text);border-radius:8px;cursor:pointer}
+.btn.p{background:var(--accent);color:#fff;border-color:var(--accent)}
+.btn.sm{padding:4px 8px;font-size:.8rem}
+.btn:hover{filter:brightness(.96)}
+.bar{height:10px;background:var(--line);border-radius:6px;overflow:hidden}
+.bar>i{display:block;height:100%;background:var(--good);transition:width .25s}
+.task{display:flex;align-items:center;gap:10px;padding:9px 4px;border-bottom:1px solid var(--line)}
+.task:last-child{border:0}
+.task input[type=checkbox]{width:20px;height:20px;accent-color:var(--good);flex:none}
+.task .t{flex:1;word-break:break-word}
+.task.done .t{text-decoration:line-through;color:var(--muted)}
+.chip{font-size:.72rem;padding:2px 8px;border-radius:99px;color:#fff;white-space:nowrap}
+.acts{display:flex;gap:4px}
+.empty{color:var(--muted);padding:10px 0;font-size:.9rem}
+.grid3{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+.stat{padding:12px;border:1px solid var(--line);border-radius:12px}
+.stat b{font-size:1.4rem;display:block}
+.lbl{font-size:.8rem;color:var(--muted)}
+table{width:100%;border-collapse:collapse;font-size:.88rem}
+th,td{text-align:center;padding:6px 4px;border-bottom:1px solid var(--line)}
+th:first-child,td:first-child{text-align:left}
+.bmi{font-size:2.4rem;font-weight:700}
+.days{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px}
+.blk{display:flex;gap:6px;align-items:center;padding:5px 0;border-bottom:1px dashed var(--line);font-size:.9rem}
+.blk span.tm{color:var(--muted);min-width:46px}
+.blk span.tx{flex:1}
+.hidden{display:none}
+.mini{font-size:.8rem;color:var(--muted)}
+@media print{nav,.noprint,footer{display:none!important}body{background:#fff;color:#000}.card{border:1px solid #ccc}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>📒 My Daily Planner</h1>
+  <div class="sub">Daily to-do · weekly report · coding schedule · BMI. Everything is saved in your own browser.</div>
+  <nav class="noprint">
+    <button data-tab="today">✅ Today</button>
+    <button data-tab="week">📊 Week Report</button>
+    <button data-tab="coding">💻 Coding Schedule</button>
+    <button data-tab="health">⚖️ Health / BMI</button>
+  </nav>
+  <main id="app"></main>
+  <footer class="card noprint">
+    <div class="row between">
+      <div class="mini">Data lives in this browser only (localStorage). Back it up from time to time.</div>
+      <div class="row">
+        <button class="btn sm" data-act="export">⬇ Export backup</button>
+        <button class="btn sm" data-act="import">⬆ Import backup</button>
+        <input type="file" id="file" accept="application/json" class="hidden">
+      </div>
+    </div>
+  </footer>
+</div>
+
+<script>
+const CATS = {
+  spiritual:{n:'Spiritual',c:'#0f9d82',e:'🕌'},
+  content:{n:'Content',c:'#e08a1e',e:'🎬'},
+  physical:{n:'Physical',c:'#d9455f',e:'💪'},
+  coding:{n:'Coding',c:'#4c6ef5',e:'💻'},
+  other:{n:'Other',c:'#7a8194',e:'📌'}
+};
+const DOW = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+const KEY = 'myDailyPlannerV1';
+
+/* ---------- helpers ---------- */
+const pad = n => String(n).padStart(2,'0');
+const key = d => d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+const parse = k => { const [y,m,d]=k.split('-').map(Number); return new Date(y,m-1,d); };
+const addDays = (k,n) => { const d=parse(k); d.setDate(d.getDate()+n); return key(d); };
+const mondayOf = k => addDays(k, -((parse(k).getDay()+6)%7));
+const todayKey = () => key(new Date());
+const uid = () => Math.random().toString(36).slice(2,9);
+const esc = s => String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const nice = k => parse(k).toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
+const short = k => parse(k).toLocaleDateString('en-GB',{day:'numeric',month:'short'});
+
+/* ---------- state ---------- */
+function defState(){
+  return {
+    height:'',
+    routines:[
+      {id:uid(),text:'Recite Surah Al-Mulk (night)',cat:'spiritual'},
+      {id:uid(),text:'Work on content',cat:'content'},
+      {id:uid(),text:'Exercise 30 minutes',cat:'physical'},
+      {id:uid(),text:'Code for 1 hour',cat:'coding'}
+    ],
+    days:{}, weights:[], coding:{}, weeks:{}
+  };
+}
+function load(){
+  try{ const r=JSON.parse(localStorage.getItem(KEY)); if(r) return Object.assign(defState(),r); }catch(e){}
+  return defState();
+}
+let S = load();
+const save = () => { try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){} };
+const view = { tab:'today', date:todayKey(), week:mondayOf(todayKey()) };
+
+function getDay(k){
+  if(!S.days[k]) S.days[k]={init:false,tasks:[]};
+  const d=S.days[k];
+  if(!d.init){
+    if(k>=todayKey()){
+      S.routines.forEach(r=>d.tasks.push({id:uid(),text:r.text,cat:r.cat,done:false}));
+    }
+    d.init=true; save();
+  }
+  return d;
+}
+function addTask(k,text,cat){
+  text=text.trim(); if(!text) return;
+  getDay(k).tasks.push({id:uid(),text,cat,done:false});
+}
+
+/* ---------- Today ---------- */
+function renderToday(){
+  const k=view.date, day=getDay(k), tasks=day.tasks;
+  const done=tasks.filter(t=>t.done).length, pct=tasks.length?Math.round(done/tasks.length*100):0;
+  const order=Object.keys(CATS);
+  const sorted=[...tasks].sort((a,b)=>order.indexOf(a.cat)-order.indexOf(b.cat));
+  const rows=sorted.map(t=>`
+    <div class="task ${t.done?'done':''}">
+      <input type="checkbox" data-id="${t.id}" ${t.done?'checked':''}>
+      <span class="t">${esc(t.text)}</span>
+      <span class="chip" style="background:${CATS[t.cat].c}">${CATS[t.cat].e} ${CATS[t.cat].n}</span>
+      <span class="acts noprint">
+        <button class="btn sm" title="Copy to tomorrow" data-act="tomorrow" data-id="${t.id}">⧉</button>
+        <button class="btn sm" title="Repeat every day" data-act="daily" data-id="${t.id}">🔁</button>
+        <button class="btn sm" title="Delete" data-act="del" data-id="${t.id}">✕</button>
+      </span>
+    </div>`).join('');
+  const rout=S.routines.map(r=>`
+    <div class="task"><span class="t">${esc(r.text)}</span>
+    <span class="chip" style="background:${CATS[r.cat].c}">${CATS[r.cat].n}</span>
+    <button class="btn sm" data-act="delroutine" data-id="${r.id}">✕</button></div>`).join('')
+    || '<div class="empty">No daily routines yet.</div>';
+  const catOpts=Object.entries(CATS).map(([k,v])=>`<option value="${k}">${v.e} ${v.n}</option>`).join('');
+  return `
+  <div class="card">
+    <div class="row between">
+      <div><h2 style="margin:0">${nice(k)}</h2>${k===todayKey()?'<span class="mini">Today</span>':''}</div>
+      <div class="row noprint">
+        <button class="btn sm" data-act="prevday">◀</button>
+        <input type="date" id="pickdate" value="${k}">
+        <button class="btn sm" data-act="nextday">▶</button>
+        <button class="btn sm" data-act="gotoday">Today</button>
+      </div>
+    </div>
+    <div class="row" style="margin:12px 0 4px"><div class="bar" style="flex:1"><i style="width:${pct}%"></i></div><b>${done}/${tasks.length}</b></div>
+    <form id="addform" class="row noprint" style="margin:12px 0">
+      <input type="text" class="grow" id="newtext" placeholder="Add a task…" autocomplete="off">
+      <select id="newcat">${catOpts}</select>
+      <button class="btn p" type="submit">Add</button>
+    </form>
+    ${rows || '<div class="empty">No tasks for this day. Add one above.</div>'}
+    <div class="row noprint" style="margin-top:14px">
+      <button class="btn sm" data-act="copyprev">Copy all from previous day</button>
+      <span class="mini">Copy this day to:</span>
+      <input type="date" id="copyto" value="${addDays(k,1)}">
+      <button class="btn sm" data-act="copyto">Copy</button>
+      <button class="btn sm" data-act="addcoding">+ Today's coding blocks</button>
+    </div>
+  </div>
+  <div class="card noprint">
+    <h2>🔁 Daily routines</h2>
+    <div class="mini" style="margin-bottom:8px">These are added automatically every new day. Tick them like normal tasks.</div>
+    ${rout}
+    <form id="routform" class="row" style="margin-top:10px">
+      <input type="text" class="grow" id="rtext" placeholder="e.g. Recite Al-Mulk at night" autocomplete="off">
+      <select id="rcat">${catOpts}</select>
+      <button class="btn" type="submit">Add routine</button>
+    </form>
+  </div>`;
+}
+
+/* ---------- Week report ---------- */
+function weekData(mon){
+  const dates=[...Array(7)].map((_,i)=>addDays(mon,i));
+  const perDay=dates.map(d=>{const t=(S.days[d]&&S.days[d].tasks)||[];return {d,total:t.length,done:t.filter(x=>x.done).length,tasks:t};});
+  const cat={};
+  Object.keys(CATS).forEach(c=>{
+    let total=0,done=0;
+    perDay.forEach(p=>p.tasks.forEach(t=>{if(t.cat===c){total++;if(t.done)done++;}}));
+    cat[c]={total,done,pct:total?Math.round(done/total*100):0};
+  });
+  const total=perDay.reduce((a,p)=>a+p.total,0), done=perDay.reduce((a,p)=>a+p.done,0);
+  return {dates,perDay,cat,total,done,pct:total?Math.round(done/total*100):0};
+}
+function bmiInfo(w,h){
+  const m=h/100, b=w/(m*m); let c,col;
+  if(b<18.5){c='Underweight';col='#e0a21e';}
+  else if(b<25){c='Healthy';col='#0f9d82';}
+  else if(b<30){c='Overweight';col='#e07a1e';}
+  else{c='Obese';col='#d9455f';}
+  return {b,c,col};
+}
+function renderWeek(){
+  const mon=view.week, sun=addDays(mon,6), W=weekData(mon);
+  const R=S.weeks[mon]||{};
+  const catCards=Object.entries(CATS).map(([k,v])=>{
+    const c=W.cat[k];
+    return `<div class="stat"><div class="lbl">${v.e} ${v.n}</div><b>${c.pct}%</b>
+      <div class="bar" style="margin:6px 0"><i style="width:${c.pct}%;background:${v.c}"></i></div>
+      <span class="lbl">${c.done} of ${c.total} tasks done</span></div>`;
+  }).join('');
+  const dayRows=W.perDay.map((p,i)=>`<tr><td>${DOW[i]} ${short(p.d)}</td><td>${p.done}/${p.total}</td>
+    <td style="width:45%"><div class="bar"><i style="width:${p.total?Math.round(p.done/p.total*100):0}%"></i></div></td></tr>`).join('');
+  const habits=S.routines.map(r=>{
+    const cells=W.dates.map(d=>{
+      const t=((S.days[d]||{}).tasks||[]).find(x=>x.text===r.text);
+      return `<td>${!t?'<span class="mini">–</span>':t.done?'✅':'⬜'}</td>`;
+    }).join('');
+    return `<tr><td>${esc(r.text)}</td>${cells}</tr>`;
+  }).join('');
+  const doneByCat=c=>{
+    const out=[]; W.perDay.forEach(p=>p.tasks.forEach(t=>{if(t.cat===c&&t.done)out.push(t.text);}));
+    return out;
+  };
+  const contentDone=doneByCat('content');
+  const wts=S.weights.filter(w=>w.date>=mon&&w.date<=sun).sort((a,b)=>a.date.localeCompare(b.date));
+  let phys='<div class="lbl">No weight logged this week.</div>';
+  if(wts.length){
+    const f=wts[0].kg,l=wts[wts.length-1].kg,diff=(l-f).toFixed(1);
+    phys=`<b>${l} kg</b> <span class="lbl">(${diff>0?'+':''}${diff} kg this week)</span>`;
+    if(S.height){const bi=bmiInfo(l,+S.height);phys+=`<div>BMI <b style="color:${bi.col}">${bi.b.toFixed(1)}</b> · ${bi.c}</div>`;}
+  }
+  const field=(id,label,type='number')=>`<label class="lbl">${label}<br><input type="${type}" min="0" data-wk="${id}" value="${esc(R[id]||'')}" style="width:100%"></label>`;
+  return `
+  <div class="card">
+    <div class="row between">
+      <div><h2 style="margin:0">Week report</h2><span class="mini">${nice(mon)} → ${nice(sun)}</span></div>
+      <div class="row noprint">
+        <button class="btn sm" data-act="prevweek">◀ Prev</button>
+        <button class="btn sm" data-act="thisweek">This week</button>
+        <button class="btn sm" data-act="nextweek">Next ▶</button>
+        <button class="btn sm" onclick="window.print()">🖨 Print</button>
+      </div>
+    </div>
+    <div class="row" style="margin:14px 0 4px"><div class="bar" style="flex:1"><i style="width:${W.pct}%"></i></div><b>${W.pct}% · ${W.done}/${W.total}</b></div>
+  </div>
+  <div class="card"><h2>Completion by area</h2><div class="grid3">${catCards}</div></div>
+  <div class="card"><h2>Day by day</h2><table>${dayRows}</table></div>
+  <div class="card"><h2>🔁 Daily routines this week</h2>
+    <table><tr><th></th>${DOW.map(d=>`<th>${d}</th>`).join('')}</tr>${habits||''}</table></div>
+  <div class="card"><h2>🕌 Spiritual</h2>
+    <div class="lbl">Spiritual tasks done: <b>${W.cat.spiritual.done}/${W.cat.spiritual.total}</b></div>
+    <h3>Reflection</h3>
+    <textarea data-wk="spiritual" placeholder="What went well? What to improve next week?">${esc(R.spiritual||'')}</textarea></div>
+  <div class="card"><h2>🎬 Content creation</h2>
+    <div class="grid3">${field('posts','Posts published')}${field('videos','Videos / pieces made')}${field('hours','Hours spent')}</div>
+    <h3>Content tasks finished</h3>
+    ${contentDone.length?'<ul style="margin:4px 0 0 18px;padding:0">'+contentDone.map(t=>`<li>${esc(t)}</li>`).join('')+'</ul>':'<div class="lbl">Nothing ticked yet.</div>'}
+    <h3>Progress notes</h3>
+    <textarea data-wk="content" placeholder="Ideas, wins, what is stuck…">${esc(R.content||'')}</textarea></div>
+  <div class="card"><h2>💪 Physical</h2>
+    <div class="lbl">Physical tasks done: <b>${W.cat.physical.done}/${W.cat.physical.total}</b></div>
+    <div style="margin:8px 0">${phys}</div>
+    <div class="grid3">${field('workouts','Workouts this week')}${field('sleep','Avg sleep (hours)')}</div>
+    <h3>Notes</h3>
+    <textarea data-wk="physical" placeholder="Energy, food, injuries…">${esc(R.physical||'')}</textarea></div>
+  <div class="card"><h2>📝 Overall</h2>
+    <textarea data-wk="overall" placeholder="Goals for next week…">${esc(R.overall||'')}</textarea></div>`;
+}
+
+/* ---------- Coding schedule ---------- */
+function renderCoding(){
+  const todayDow=(parse(todayKey()).getDay()+6)%7;
+  const cards=DOW.map((d,i)=>{
+    const blocks=(S.coding[i]||[]).slice().sort((a,b)=>(a.time||'').localeCompare(b.time||''));
+    const list=blocks.map(b=>`<div class="blk"><span class="tm">${esc(b.time||'--:--')}</span><span class="tx">${esc(b.text)}</span>
+      <button class="btn sm" data-act="delblock" data-d="${i}" data-id="${b.id}">✕</button></div>`).join('')
+      || '<div class="empty">Free day</div>';
+    return `<div class="card" ${i===todayDow?'style="border-color:var(--accent)"':''}>
+      <h2>${d}${i===todayDow?' · today':''}</h2>${list}
+      <form class="row blockform" data-d="${i}" style="margin-top:10px">
+        <input type="time" name="time">
+        <input type="text" name="text" class="grow" placeholder="e.g. Practise JavaScript" autocomplete="off">
+        <button class="btn sm" type="submit">Add</button>
+      </form></div>`;
+  }).join('');
+  return `<div class="card"><h2>Weekly coding schedule</h2>
+    <div class="mini">Plan your coding blocks for each weekday. On the Today tab, press “+ Today's coding blocks” to turn them into tasks you can tick.</div></div>
+    <div class="days">${cards}</div>`;
+}
+
+/* ---------- Health ---------- */
+function renderHealth(){
+  const ws=[...S.weights].sort((a,b)=>a.date.localeCompare(b.date));
+  const last=ws[ws.length-1], h=+S.height;
+  let bmiBox='<div class="empty">Enter your height and log a weight to see your BMI.</div>';
+  if(h>0&&last){
+    const bi=bmiInfo(last.kg,h), m=h/100;
+    bmiBox=`<div class="lbl">Latest BMI (${last.kg} kg on ${short(last.date)})</div>
+      <div class="bmi" style="color:${bi.col}">${bi.b.toFixed(1)}</div>
+      <div><b style="color:${bi.col}">${bi.c}</div></b>
+      <div class="mini" style="margin-top:6px">Healthy weight for ${h} cm: ${(18.5*m*m).toFixed(1)} – ${(24.9*m*m).toFixed(1)} kg (WHO range)</div>`;
+  }
+  let chart='';
+  if(ws.length>1){
+    const W=600,H=140,P=24,vals=ws.map(x=>x.kg),mn=Math.min(...vals)-1,mx=Math.max(...vals)+1;
+    const pts=ws.map((x,i)=>[P+i*(W-2*P)/(ws.length-1),H-P-(x.kg-mn)/(mx-mn)*(H-2*P)]);
+    chart=`<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto"><polyline fill="none" stroke="var(--accent)" stroke-width="2.5" points="${pts.map(p=>p.join(',')).join(' ')}"/>
+      ${pts.map((p,i)=>`<circle cx="${p[0]}" cy="${p[1]}" r="4" fill="var(--accent)"/><text x="${p[0]}" y="${p[1]-8}" font-size="11" text-anchor="middle" fill="currentColor">${vals[i]}</text>`).join('')}</svg>`;
+  }
+  const log=[...ws].reverse().map(w=>{
+    const b=h>0?bmiInfo(w.kg,h):null;
+    return `<tr><td>${nice(w.date)}</td><td>${w.kg} kg</td><td>${b?b.b.toFixed(1):'–'}</td>
+      <td><button class="btn sm" data-act="delweight" data-id="${w.id}">✕</button></td></tr>`;
+  }).join('');
+  return `
+  <div class="card"><h2>⚖️ BMI calculator</h2>
+    <form id="healthform" class="row">
+      <label class="lbl">Height (cm)<br><input type="number" step="0.1" min="50" max="260" id="hh" value="${esc(S.height)}" style="width:110px"></label>
+      <label class="lbl">Weight (kg)<br><input type="number" step="0.1" min="10" max="400" id="hw" value="${last?last.kg:''}" style="width:110px"></label>
+      <label class="lbl">Date<br><input type="date" id="hd" value="${todayKey()}"></label>
+      <button class="btn p" type="submit" style="align-self:flex-end">Save weight</button>
+    </form>
+    <div id="livebmi" style="margin-top:14px">${bmiBox}</div>
+  </div>
+  ${chart?`<div class="card"><h2>Weight trend</h2>${chart}</div>`:''}
+  <div class="card"><h2>Weight log</h2>
+    ${log?`<table><tr><th>Date</th><th>Weight</th><th>BMI</th><th></th></tr>${log}</table>`:'<div class="empty">Nothing logged yet.</div>'}
+    <div class="mini" style="margin-top:10px">BMI is only a rough guide. It does not account for muscle, age or body shape.</div>
+  </div>`;
+}
+
+/* ---------- render + events ---------- */
+function render(){
+  document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.tab===view.tab));
+  const app=document.getElementById('app');
+  app.innerHTML = view.tab==='today'?renderToday():view.tab==='week'?renderWeek():view.tab==='coding'?renderCoding():renderHealth();
+}
+
+document.querySelector('nav').addEventListener('click',e=>{
+  const b=e.target.closest('button[data-tab]'); if(!b) return;
+  view.tab=b.dataset.tab; render(); window.scrollTo(0,0);
+});
+
+document.addEventListener('click',e=>{
+  const b=e.target.closest('[data-act]'); if(!b) return;
+  const act=b.dataset.act, id=b.dataset.id, k=view.date;
+  const day=S.days[k]; const task=day&&day.tasks.find(t=>t.id===id);
+  switch(act){
+    case 'prevday': view.date=addDays(k,-1); break;
+    case 'nextday': view.date=addDays(k,1); break;
+    case 'gotoday': view.date=todayKey(); break;
+    case 'del': day.tasks=day.tasks.filter(t=>t.id!==id); break;
+    case 'tomorrow': if(task) addTask(addDays(k,1),task.text,task.cat); break;
+    case 'daily':
+      if(task&&!S.routines.some(r=>r.text===task.text)) S.routines.push({id:uid(),text:task.text,cat:task.cat});
+      break;
+    case 'delroutine': S.routines=S.routines.filter(r=>r.id!==id); break;
+    case 'copyprev':{
+      const prev=(S.days[addDays(k,-1)]||{tasks:[]}).tasks, cur=getDay(k);
+      prev.forEach(t=>{ if(!cur.tasks.some(x=>x.text===t.text)) cur.tasks.push({id:uid(),text:t.text,cat:t.cat,done:false}); });
+      break;}
+    case 'copyto':{
+      const to=document.getElementById('copyto').value; if(!to) return;
+      const dest=getDay(to);
+      getDay(k).tasks.forEach(t=>{ if(!dest.tasks.some(x=>x.text===t.text)) dest.tasks.push({id:uid(),text:t.text,cat:t.cat,done:false}); });
+      view.date=to; break;}
+    case 'addcoding':{
+      const dow=(parse(k).getDay()+6)%7, cur=getDay(k);
+      (S.coding[dow]||[]).sort((a,b)=>(a.time||'').localeCompare(b.time||'')).forEach(bk=>{
+        const text=(bk.time?bk.time+' – ':'')+bk.text;
+        if(!cur.tasks.some(x=>x.text===text)) cur.tasks.push({id:uid(),text,cat:'coding',done:false});
+      });
+      break;}
+    case 'prevweek': view.week=addDays(view.week,-7); break;
+    case 'nextweek': view.week=addDays(view.week,7); break;
+    case 'thisweek': view.week=mondayOf(todayKey()); break;
+    case 'delblock': S.coding[b.dataset.d]=(S.coding[b.dataset.d]||[]).filter(x=>x.id!==id); break;
+    case 'delweight': S.weights=S.weights.filter(w=>w.id!==id); break;
+    case 'export':{
+      const a=document.createElement('a');
+      a.href=URL.createObjectURL(new Blob([JSON.stringify(S,null,2)],{type:'application/json'}));
+      a.download='planner-backup-'+todayKey()+'.json'; a.click(); return;}
+    case 'import': document.getElementById('file').click(); return;
+  }
+  save(); render();
+});
+
+document.addEventListener('change',e=>{
+  const t=e.target;
+  if(t.matches('.task input[type=checkbox]')){
+    const task=S.days[view.date].tasks.find(x=>x.id===t.dataset.id); if(task){task.done=t.checked;save();render();}
+  } else if(t.id==='pickdate' && t.value){ view.date=t.value; render(); }
+  else if(t.id==='file'){
+    const f=t.files[0]; if(!f) return;
+    const r=new FileReader();
+    r.onload=()=>{ try{ S=Object.assign(defState(),JSON.parse(r.result)); save(); render(); alert('Backup imported.'); }catch(err){ alert('That file could not be read.'); } };
+    r.readAsText(f); t.value='';
+  }
+});
+
+document.addEventListener('input',e=>{
+  const t=e.target;
+  if(t.dataset.wk){
+    if(!S.weeks[view.week]) S.weeks[view.week]={};
+    S.weeks[view.week][t.dataset.wk]=t.value; save();
+  }
+  if(t.id==='hh'||t.id==='hw'){
+    const h=+document.getElementById('hh').value, w=+document.getElementById('hw').value;
+    const box=document.getElementById('livebmi');
+    if(h>0&&w>0){
+      const bi=bmiInfo(w,h), m=h/100;
+      box.innerHTML=`<div class="lbl">BMI for ${w} kg</div><div class="bmi" style="color:${bi.col}">${bi.b.toFixed(1)}</div>
+        <div><b style="color:${bi.col}">${bi.c}</b></div>
+        <div class="mini" style="margin-top:6px">Healthy weight for ${h} cm: ${(18.5*m*m).toFixed(1)} – ${(24.9*m*m).toFixed(1)} kg (WHO range)</div>`;
+    }
+  }
+});
+
+document.addEventListener('submit',e=>{
+  e.preventDefault(); const f=e.target;
+  if(f.id==='addform'){
+    addTask(view.date,document.getElementById('newtext').value,document.getElementById('newcat').value);
+  } else if(f.id==='routform'){
+    const text=document.getElementById('rtext').value.trim(); if(!text) return;
+    S.routines.push({id:uid(),text,cat:document.getElementById('rcat').value});
+  } else if(f.classList.contains('blockform')){
+    const text=f.text.value.trim(); if(!text) return;
+    const d=f.dataset.d; (S.coding[d]=S.coding[d]||[]).push({id:uid(),time:f.time.value,text});
+  } else if(f.id==='healthform'){
+    const h=document.getElementById('hh').value, w=+document.getElementById('hw').value, d=document.getElementById('hd').value;
+    if(h) S.height=h;
+    if(w>0&&d){
+      const ex=S.weights.find(x=>x.date===d);
+      if(ex) ex.kg=w; else S.weights.push({id:uid(),date:d,kg:w});
+    }
+  }
+  save(); render();
+  const nt=document.getElementById('newtext'); if(nt&&f.id==='addform') nt.focus();
+});
+
+render();
+</script>
+</body>
+</html>
