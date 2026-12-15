@@ -64,6 +64,7 @@ th:first-child,td:first-child{text-align:left}
 @keyframes fall{to{transform:translateY(112vh) rotate(540deg)}}
 .in{color:#12a38a;font-weight:600}
 .out{color:#d9455f;font-weight:600}
+.okbanner{background:linear-gradient(90deg,#d7f5ec,#e8e4ff);color:#1f2233;border-radius:12px;padding:10px 12px;margin-bottom:8px}
 .mark{position:absolute;top:-2px;font-size:.9rem;transform:translateX(-50%)}
 .petpick button{font-size:1.6rem;background:var(--bg);border:2px solid var(--line);border-radius:14px;padding:4px 8px;cursor:pointer}
 .petpick button.on{border-color:var(--accent)}
@@ -76,12 +77,12 @@ th:first-child,td:first-child{text-align:left}
 <body>
 <div class="wrap">
   <h1>📒 My Daily Planner</h1>
-  <div class="sub">Daily to-do · weekly report · rewards · coding schedule · BMI</div>
+  <div class="sub">Daily to-do · weekly report · rewards · business · money · BMI</div>
   <div class="mini noprint" id="hdrsync"></div>
   <nav class="noprint">
     <button data-tab="today">✅ Today</button>
     <button data-tab="week">📊 Week Report</button>
-    <button data-tab="coding">💻 Coding</button>
+    <button data-tab="business">🚀 Business</button>
     <button data-tab="health">⚖️ Health / BMI</button>
     <button data-tab="money">💰 Money</button>
     <button data-tab="settings">⚙️ Customize</button>
@@ -124,7 +125,7 @@ function defAreas(){
     {id:'spiritual',name:'Spiritual',emoji:'🕌',color:'#0f9d82',metrics:[]},
     {id:'content',name:'Content creation',emoji:'🎬',color:'#e08a1e',metrics:['Posts published','Videos made','Hours spent']},
     {id:'physical',name:'Physical',emoji:'💪',color:'#d9455f',metrics:['Workouts','Avg sleep (hours)']},
-    {id:'coding',name:'Coding',emoji:'💻',color:'#4c6ef5',metrics:['Hours coded']},
+    {id:'business',name:'Business',emoji:'🚀',color:'#4c6ef5',metrics:['Games prepared','Games promoted','Sales made']},
     {id:'teacher',name:'Teacher',emoji:'🍎',color:'#a855f7',metrics:['Lessons prepared','Papers marked']},
     {id:'other',name:'Other',emoji:'📌',color:'#7a8194',metrics:[]}
   ];
@@ -137,7 +138,7 @@ function defState(){
       {id:uid(),text:'Recite Surah Al-Mulk (night)',cat:'spiritual'},
       {id:uid(),text:'Work on content',cat:'content'},
       {id:uid(),text:'Exercise 30 minutes',cat:'physical'},
-      {id:uid(),text:'Code for 1 hour',cat:'coding'}
+      {id:uid(),text:'Work on my online game',cat:'business'}
     ],
     rewards:[
       {id:uid(),name:'Milk tea 🧋',pct:70},
@@ -145,7 +146,7 @@ function defState(){
       {id:uid(),name:'Big treat 🎁',pct:100}
     ],
     pet:{emoji:'🐰',name:'Mochi'},
-    days:{}, weights:[], coding:{}, weeks:{}, money:[], currency:'RM', updated:0
+    days:{}, weights:[], weeks:{}, money:[], currency:'RM', monthStart:1, range:null, updated:0
   };
 }
 function normalize(s){
@@ -165,6 +166,24 @@ function normalize(s){
   if(!Array.isArray(s.rewards)) s.rewards=d.rewards;
   if(!Array.isArray(s.money)) s.money=[];
   if(!s.currency) s.currency='RM';
+  if(!s.bizMigrated){
+    s.bizMigrated=true;
+    const c=s.areas.find(a=>a.id==='coding');
+    if(c){
+      c.id='business';
+      if(c.name==='Coding') c.name='Business';
+      if(c.emoji==='💻') c.emoji='🚀';
+      if(!c.metrics.length || c.metrics.join()==='Hours coded') c.metrics=['Games prepared','Games promoted','Sales made'];
+    }
+    Object.values(s.days||{}).forEach(d=>(d.tasks||[]).forEach(t=>{ if(t.cat==='coding') t.cat='business'; }));
+    (s.routines||[]).forEach(r=>{ if(r.cat==='coding') r.cat='business'; });
+  }
+  if(!s.areas.some(a=>a.id==='business')){
+    const at=s.areas.findIndex(a=>a.id==='other');
+    s.areas.splice(at<0?s.areas.length:at,0,defAreas().find(a=>a.id==='business'));
+  }
+  if(!s.monthStart) s.monthStart=1;
+  s.money.forEach(m=>{ m.biz=!!m.biz; });
   return s;
 }
 function load(){
@@ -330,7 +349,6 @@ function renderToday(){
       <span class="mini">Copy this day to:</span>
       <input type="date" id="copyto" value="${addDays(k,1)}">
       <button class="btn sm" data-act="copyto">Copy</button>
-      <button class="btn sm" data-act="addcoding">+ Coding blocks for this weekday</button>
     </div>
   </div>
   <div class="card noprint">
@@ -437,31 +455,117 @@ function renderWeek(){
   <div class="card"><h2>🔁 Daily routines this week</h2>
     <table><tr><th></th>${DOW.map(d=>`<th>${d}</th>`).join('')}</tr>${habits||''}</table></div>
   ${areaCards}
+  ${bizReportCard(mon)}
   <div class="card"><h2>⚖️ Body</h2>${body}</div>
   ${moneyCard(W.dates)}
   <div class="card"><h2>📝 Overall</h2>
     <textarea data-wk="overall" placeholder="Wins, lessons, goals for next week…">${esc(R.overall||'')}</textarea></div>`;
 }
 
-/* ---------- Coding schedule ---------- */
-function renderCoding(){
-  const todayDow=(parse(todayKey()).getDay()+6)%7;
-  const cards=DOW.map((d,i)=>{
-    const blocks=(S.coding[i]||[]).slice().sort((a,b)=>(a.time||'').localeCompare(b.time||''));
-    const list=blocks.map(b=>`<div class="blk"><span class="tm">${esc(b.time||'--:--')}</span><span class="tx">${esc(b.text)}</span>
-      <button class="btn sm" data-act="delblock" data-d="${i}" data-id="${b.id}">✕</button></div>`).join('')
-      || '<div class="empty">Free day</div>';
-    return `<div class="card" ${i===todayDow?'style="border-color:var(--accent)"':''}>
-      <h2>${d}${i===todayDow?' · today':''}</h2>${list}
-      <form class="row blockform" data-d="${i}" style="margin-top:10px">
-        <input type="time" name="time">
-        <input type="text" name="text" class="grow" placeholder="e.g. Practise JavaScript" autocomplete="off">
-        <button class="btn sm" type="submit">Add</button>
-      </form></div>`;
-  }).join('');
-  return `<div class="card"><h2>Weekly coding schedule</h2>
-    <div class="mini">Plan your coding blocks for each weekday. On the Today tab, press “+ Coding blocks for this weekday” to turn them into tasks you can tick.</div></div>
-    <div class="days">${cards}</div>`;
+/* ---------- Business ---------- */
+function weekGoals(mon){
+  const w=S.weeks[mon]=S.weeks[mon]||{};
+  if(!Array.isArray(w.goals)) w.goals=[];
+  return w.goals;
+}
+function goalsStatus(mon){
+  const g=(S.weeks[mon]&&S.weeks[mon].goals)||[];
+  const done=g.filter(x=>x.count>=x.target).length;
+  return {goals:g,done,total:g.length,success:g.length>0&&done===g.length};
+}
+function goalsHTML(mon,editable){
+  const st=goalsStatus(mon);
+  const banner=st.success?'<div class="okbanner">🎉 <b>Success!</b> You reached every business goal this week.</div>':'';
+  const empty=editable?'<div class="empty">No goals for this week yet. Add one below.</div>':'<div class="empty">No business goals were set for this week.</div>';
+  const rows=st.goals.map(g=>{
+    const ok=g.count>=g.target, pct=Math.min(100,Math.round(g.count/g.target*100));
+    return `<div class="task"><span style="font-size:1.2rem">${ok?'✅':'🎯'}</span>
+      <span class="t">${esc(g.text)} <span class="mini">${g.count} / ${g.target}</span>
+        <div class="bar" style="margin-top:4px"><i style="width:${pct}%"></i></div></span>
+      ${editable?`<span class="acts noprint">
+        <button class="btn sm" data-act="goaldec" data-id="${g.id}">−</button>
+        <button class="btn sm" data-act="goalinc" data-id="${g.id}">＋</button>
+        <button class="btn sm" data-act="goaldel" data-id="${g.id}">✕</button></span>`:''}
+    </div>`;
+  }).join('')||empty;
+  return banner+rows;
+}
+function bizReportCard(mon){
+  const sun=addDays(mon,6), t=sumMoney(mon,sun,'biz');
+  return `<div class="card"><h2>🚀 Business week</h2>${goalsHTML(mon,false)}
+    <h3>Business money this week</h3>${moneyStats(t)}</div>`;
+}
+function renderBusiness(){
+  const k=view.date, mon=mondayOf(k), sun=addDays(mon,6);
+  const day=getDay(k);
+  const tasks=day.tasks.filter(t=>t.cat==='business');
+  const done=tasks.filter(t=>t.done).length, pct=tasks.length?Math.round(done/tasks.length*100):0;
+  const rows=tasks.map(t=>`
+    <div class="task ${t.done?'done':''}">
+      <input type="checkbox" data-id="${t.id}" ${t.done?'checked':''}>
+      <span class="t">${esc(t.text)}</span>
+      <span class="acts noprint">
+        <button class="btn sm" title="Copy to tomorrow" data-act="tomorrow" data-id="${t.id}">⧉</button>
+        <button class="btn sm" title="Delete" data-act="del" data-id="${t.id}">✕</button>
+      </span>
+    </div>`).join('') || '<div class="empty">No business tasks for this day yet.</div>';
+  const dayMoney=S.money.filter(m=>m.biz&&m.date===k);
+  const dtot=sumMoney(k,k,'biz'), wtot=sumMoney(mon,sun,'biz');
+  const mb=monthBounds(k), mtot=sumMoney(mb[0],mb[1],'biz');
+  const trow=(lbl,t)=>`<tr><td>${lbl}</td><td class="in">${esc(money(t.inc))}</td><td class="out">${esc(money(t.out))}</td><td>${netHTML(t.net)}</td></tr>`;
+  const st=goalsStatus(mon);
+  return `
+  <div class="card">
+    <div class="row between">
+      <div><h2 style="margin:0">🚀 Business progress</h2><span class="mini">${nice(k)}${k===todayKey()?' · Today':''}</span></div>
+      <div class="row noprint">
+        <button class="btn sm" data-act="prevday">◀</button>
+        <input type="date" id="pickdate" value="${k}">
+        <button class="btn sm" data-act="nextday">▶</button>
+        <button class="btn sm" data-act="gotoday">Today</button>
+      </div>
+    </div>
+    <div class="mini" style="margin-top:6px">Selling online games: plan the day, and track what the business earns and spends.</div>
+    <h3>✅ To-do for the day</h3>
+    <div class="row" style="margin:4px 0"><div class="bar" style="flex:1"><i style="width:${pct}%"></i></div><b>${done}/${tasks.length}</b></div>
+    <form id="bizform" class="row noprint" style="margin:10px 0">
+      <input type="text" name="text" class="grow" placeholder="e.g. Finish game level 3, post a promo video" autocomplete="off">
+      <button class="btn p" type="submit">Add</button>
+    </form>
+    ${rows}
+  </div>
+  <div class="card">
+    <h2>💰 Business money for the day</h2>
+    <form id="bizmoneyform" class="row noprint" style="margin:10px 0">
+      <select name="type"><option value="out">🔴 Spent</option><option value="in">🟢 Earned</option></select>
+      <input type="number" name="amount" step="0.01" min="0" placeholder="Amount" style="width:120px" required>
+      <input type="text" name="note" class="grow" placeholder="e.g. Ads, Game sale" autocomplete="off">
+      <button class="btn p" type="submit">Add</button>
+    </form>
+    ${entryRows(dayMoney,true,false)||'<div class="empty">No business money recorded for this day.</div>'}
+    <div class="row between" style="margin-top:12px;padding-top:10px;border-top:1px solid var(--line)">
+      <span class="lbl">This day</span>
+      <span><span class="in">Earned ${esc(money(dtot.inc))}</span> · <span class="out">Spent ${esc(money(dtot.out))}</span></span>
+    </div>
+  </div>
+  <div class="card">
+    <h2>🏆 Weekly success</h2>
+    <div class="mini" style="margin-bottom:8px">Week of ${short(mon)} – ${short(sun)}. Set goals with a target number. When your count reaches the target, that goal is a success. Reach every goal and the whole week is a success.</div>
+    ${st.total?`<div class="lbl" style="margin-bottom:6px">${st.done} of ${st.total} goals reached</div>`:''}
+    ${goalsHTML(mon,true)}
+    <form id="goalform" class="row noprint" style="margin-top:12px">
+      <input type="text" name="text" class="grow" placeholder="e.g. Games prepared" autocomplete="off">
+      <label class="lbl">Target <input type="number" name="target" min="1" value="2" style="width:76px"></label>
+      <button class="btn" type="submit">Add goal</button>
+    </form>
+    <div class="row noprint" style="margin-top:10px"><button class="btn sm" data-act="copygoals">Copy goals from last week</button></div>
+  </div>
+  <div class="card">
+    <h2>📈 Business totals</h2>
+    <table><tr><th></th><th>Earned</th><th>Spent</th><th>Left over</th></tr>
+      ${trow('This day',dtot)}${trow('This week',wtot)}${trow('This month',mtot)}</table>
+    <div class="mini" style="margin-top:8px">For your own dates, open the Money tab.</div>
+  </div>`;
 }
 
 /* ---------- Health ---------- */
@@ -507,37 +611,68 @@ function renderHealth(){
 
 /* ---------- Money ---------- */
 const money = n => (S.currency||'RM')+' '+Number(n).toFixed(2);
-function moneyTotals(dates){
+const inScope = (m,scope) => scope==='biz' ? !!m.biz : scope==='personal' ? !m.biz : true;
+function sumMoney(from,to,scope){
   let inc=0, out=0;
-  S.money.forEach(m=>{ if(dates.includes(m.date)){ if(m.type==='in') inc+=m.amount; else out+=m.amount; } });
+  S.money.forEach(m=>{
+    if(m.date>=from && m.date<=to && inScope(m,scope||'all')){ if(m.type==='in') inc+=m.amount; else out+=m.amount; }
+  });
   return {inc,out,net:inc-out};
+}
+const moneyTotals = (dates,scope) => sumMoney(dates[0],dates[dates.length-1],scope);
+const netHTML = n => `<b class="${n>=0?'in':'out'}">${n<0?'−':''}${esc(money(Math.abs(n)))}</b>`;
+function monthBounds(k){
+  const sd=Math.min(28,Math.max(1,parseInt(S.monthStart)||1));
+  const d=parse(k); let y=d.getFullYear(), m=d.getMonth();
+  if(d.getDate()<sd){ m--; if(m<0){ m=11; y--; } }
+  return [key(new Date(y,m,sd)), key(new Date(y,m+1,sd-1))];
 }
 function moneyStats(t){
   return `<div class="grid3">
     <div class="stat"><div class="lbl">Earned</div><b class="in">${esc(money(t.inc))}</b></div>
     <div class="stat"><div class="lbl">Spent</div><b class="out">${esc(money(t.out))}</b></div>
-    <div class="stat"><div class="lbl">Left over (earned − spent)</div><b class="${t.net>=0?'in':'out'}">${t.net<0?'−':''}${esc(money(Math.abs(t.net)))}</b></div>
+    <div class="stat"><div class="lbl">Left over (earned − spent)</div>${netHTML(t.net)}</div>
   </div>`;
 }
+function splitLine(from,to){
+  const p=sumMoney(from,to,'personal'), b=sumMoney(from,to,'biz');
+  return `<div class="mini" style="margin-top:8px">Personal: <span class="in">+${esc(money(p.inc))}</span> <span class="out">−${esc(money(p.out))}</span> · Business: <span class="in">+${esc(money(b.inc))}</span> <span class="out">−${esc(money(b.out))}</span></div>`;
+}
+function sumBlock(title,from,to){
+  return `<div class="card"><h2>${title}</h2><div class="mini" style="margin-bottom:8px">${esc(nice(from))} → ${esc(nice(to))}</div>${moneyStats(sumMoney(from,to,'all'))}${splitLine(from,to)}</div>`;
+}
+function entryRows(list,del,showDate){
+  return list.slice().sort((a,b)=>a.date.localeCompare(b.date)).map(m=>`
+    <div class="task"><span class="t">${showDate?'<span class="mini">'+esc(short(m.date))+' · </span>':''}${esc(m.note||(m.type==='in'?'Earned':'Spent'))}</span>
+      <span class="${m.type}">${m.type==='in'?'+':'−'} ${esc(money(m.amount))}</span>
+      ${del?`<button class="btn sm noprint" data-act="delmoney" data-id="${m.id}">✕</button>`:''}</div>`).join('');
+}
 function moneyCard(dates){
-  const t=moneyTotals(dates);
+  const from=dates[0], to=dates[dates.length-1];
   const rows=dates.map((d,i)=>{
-    const x=moneyTotals([d]);
+    const x=sumMoney(d,d,'all');
     return `<tr><td>${DOW[i]} ${short(d)}</td><td class="in">${x.inc?esc(money(x.inc)):'–'}</td><td class="out">${x.out?esc(money(x.out)):'–'}</td></tr>`;
   }).join('');
-  return `<div class="card"><h2>💰 Money this week</h2>${moneyStats(t)}
+  return `<div class="card"><h2>💰 Money this week</h2>${moneyStats(sumMoney(from,to,'all'))}${splitLine(from,to)}
     <table style="margin-top:12px"><tr><th></th><th>Earned</th><th>Spent</th></tr>${rows}</table></div>`;
 }
+function getRange(){
+  const r=S.range;
+  if(r&&r.from&&r.to) return r.from<=r.to?{from:r.from,to:r.to}:{from:r.to,to:r.from};
+  const b=monthBounds(todayKey()); return {from:b[0],to:b[1]};
+}
 function renderMoney(){
-  const k=view.mdate, mon=mondayOf(k);
-  const list=S.money.filter(m=>m.date===k);
-  const dt=moneyTotals([k]);
-  const weekDates=[...Array(7)].map((_,i)=>addDays(mon,i));
-  const rows=list.map(m=>`
-    <div class="task"><span class="t">${esc(m.note||(m.type==='in'?'Earned':'Spent'))}</span>
-      <span class="${m.type}">${m.type==='in'?'+':'−'} ${esc(money(m.amount))}</span>
-      <button class="btn sm noprint" data-act="delmoney" data-id="${m.id}">✕</button></div>`).join('')
-    || '<div class="empty">Nothing recorded for this day.</div>';
+  const k=view.mdate, mon=mondayOf(k), sun=addDays(mon,6), mb=monthBounds(k);
+  const list=S.money.filter(m=>!m.biz && m.date===k);
+  const dt=sumMoney(k,k,'personal');
+  const rg=getRange();
+  const byDay={};
+  S.money.forEach(m=>{
+    if(m.date<rg.from||m.date>rg.to) return;
+    const o=byDay[m.date]=byDay[m.date]||{inc:0,out:0};
+    if(m.type==='in') o.inc+=m.amount; else o.out+=m.amount;
+  });
+  const dayRows=Object.keys(byDay).sort().map(d=>`<tr><td>${esc(nice(d))}</td><td class="in">${byDay[d].inc?esc(money(byDay[d].inc)):'–'}</td><td class="out">${byDay[d].out?esc(money(byDay[d].out)):'–'}</td></tr>`).join('');
   return `
   <div class="card">
     <div class="row between">
@@ -549,20 +684,37 @@ function renderMoney(){
         <button class="btn sm" data-act="todaym">Today</button>
       </div>
     </div>
+    <div class="mini" style="margin-top:6px">Personal money. Business money goes in the 🚀 Business tab, and both are counted in the totals below.</div>
     <form id="moneyform" class="row noprint" style="margin:14px 0">
       <select name="type"><option value="out">🔴 Spent</option><option value="in">🟢 Earned</option></select>
       <input type="number" name="amount" step="0.01" min="0" placeholder="Amount" style="width:120px" required>
       <input type="text" name="note" class="grow" placeholder="What for? e.g. Lunch, Salary" autocomplete="off">
       <button class="btn p" type="submit">Add</button>
     </form>
-    ${rows}
+    ${entryRows(list,true,false)||'<div class="empty">Nothing recorded for this day.</div>'}
     <div class="row between" style="margin-top:12px;padding-top:10px;border-top:1px solid var(--line)">
-      <span class="lbl">Today</span>
+      <span class="lbl">This day (personal)</span>
       <span><span class="in">Earned ${esc(money(dt.inc))}</span> · <span class="out">Spent ${esc(money(dt.out))}</span></span>
     </div>
   </div>
-  ${moneyCard(weekDates)}
-  <div class="card noprint"><label class="lbl">Currency symbol<br><input type="text" id="cursym" value="${esc(S.currency)}" style="width:100px"></label></div>`;
+  ${sumBlock('📅 This week (Mon – Sun)',mon,sun)}
+  ${sumBlock('🗓 This month',mb[0],mb[1])}
+  <div class="card">
+    <h2>🔎 Choose my own dates</h2>
+    <div class="row noprint" style="margin-bottom:10px">
+      <label class="lbl">From<br><input type="date" id="rfrom" value="${rg.from}"></label>
+      <label class="lbl">To<br><input type="date" id="rto" value="${rg.to}"></label>
+      <button class="btn sm" data-act="rangeweek" style="align-self:flex-end">This week</button>
+      <button class="btn sm" data-act="rangemonth" style="align-self:flex-end">This month</button>
+    </div>
+    <div class="mini" style="margin-bottom:8px">${esc(nice(rg.from))} → ${esc(nice(rg.to))}</div>
+    ${moneyStats(sumMoney(rg.from,rg.to,'all'))}${splitLine(rg.from,rg.to)}
+    ${dayRows?`<table style="margin-top:12px"><tr><th>Day</th><th>Earned</th><th>Spent</th></tr>${dayRows}</table>`:'<div class="empty">Nothing recorded between these dates.</div>'}
+  </div>
+  <div class="card noprint"><h2>Money settings</h2><div class="row">
+    <label class="lbl">Currency symbol<br><input type="text" id="cursym" value="${esc(S.currency)}" style="width:100px"></label>
+    <label class="lbl">“This month” starts on day<br><input type="number" id="monthstart" min="1" max="28" value="${parseInt(S.monthStart)||1}" style="width:100px"></label>
+  </div><div class="mini" style="margin-top:6px">Example: type 25 and “This month” runs from the 25th to the 24th of the next month.</div></div>`;
 }
 
 /* ---------- Customize ---------- */
@@ -574,7 +726,7 @@ function renderSettings(){
       <input type="text" class="grow" data-area="${esc(a.id)}" data-f="name" value="${esc(a.name)}" placeholder="Report name">
       <input type="color" data-area="${esc(a.id)}" data-f="color" value="${esc(a.color)}">
       <input type="text" class="grow" data-area="${esc(a.id)}" data-f="metrics" value="${esc(a.metrics.join(', '))}" placeholder="Numbers to track, e.g. Posts, Videos">
-      ${a.id==='other'?'':`<button class="btn sm" data-act="delarea" data-id="${esc(a.id)}">✕</button>`}
+      ${(a.id==='other'||a.id==='business')?'':`<button class="btn sm" data-act="delarea" data-id="${esc(a.id)}">✕</button>`}
     </div>`).join('');
   const rewards=S.rewards.map(r=>`
     <div class="arow row">
@@ -625,7 +777,7 @@ function renderSettings(){
 function render(){
   document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.tab===view.tab));
   const app=document.getElementById('app');
-  app.innerHTML = view.tab==='today'?renderToday():view.tab==='week'?renderWeek():view.tab==='coding'?renderCoding():view.tab==='health'?renderHealth():view.tab==='money'?renderMoney():renderSettings();
+  app.innerHTML = view.tab==='today'?renderToday():view.tab==='week'?renderWeek():view.tab==='business'?renderBusiness():view.tab==='health'?renderHealth():view.tab==='money'?renderMoney():renderSettings();
 }
 
 document.querySelector('nav').addEventListener('click',e=>{
@@ -656,17 +808,23 @@ document.addEventListener('click',async e=>{
       const dest=getDay(to);
       getDay(k).tasks.forEach(t=>{ if(!dest.tasks.some(x=>x.text===t.text)) dest.tasks.push({id:uid(),text:t.text,cat:t.cat,done:false}); });
       view.date=to; break;}
-    case 'addcoding':{
-      const dow=(parse(k).getDay()+6)%7, cur=getDay(k);
-      (S.coding[dow]||[]).slice().sort((a,b)=>(a.time||'').localeCompare(b.time||'')).forEach(bk=>{
-        const text=(bk.time?bk.time+' – ':'')+bk.text;
-        if(!cur.tasks.some(x=>x.text===text)) cur.tasks.push({id:uid(),text,cat:'coding',done:false});
-      });
-      break;}
     case 'prevweek': view.week=addDays(view.week,-7); break;
     case 'nextweek': view.week=addDays(view.week,7); break;
     case 'thisweek': view.week=mondayOf(todayKey()); break;
-    case 'delblock': S.coding[b.dataset.d]=(S.coding[b.dataset.d]||[]).filter(x=>x.id!==id); break;
+    case 'rangeweek':{ const m=mondayOf(todayKey()); S.range={from:m,to:addDays(m,6)}; break;}
+    case 'rangemonth':{ const mb=monthBounds(todayKey()); S.range={from:mb[0],to:mb[1]}; break;}
+    case 'goalinc': case 'goaldec':{
+      const g=weekGoals(mondayOf(k)).find(x=>x.id===id); if(!g) break;
+      const was=g.count>=g.target;
+      g.count=Math.max(0,g.count+(act==='goalinc'?1:-1));
+      save(); render();
+      if(!was && g.count>=g.target) burst();
+      return;}
+    case 'goaldel':{ const gs=weekGoals(mondayOf(k)); S.weeks[mondayOf(k)].goals=gs.filter(x=>x.id!==id); break;}
+    case 'copygoals':{
+      const cur=weekGoals(mondayOf(k)), prev=((S.weeks[addDays(mondayOf(k),-7)]||{}).goals)||[];
+      prev.forEach(g=>{ if(!cur.some(x=>x.text===g.text)) cur.push({id:uid(),text:g.text,target:g.target,count:0}); });
+      break;}
     case 'delweight': S.weights=S.weights.filter(w=>w.id!==id); break;
     case 'prevm': view.mdate=addDays(view.mdate,-1); break;
     case 'nextm': view.mdate=addDays(view.mdate,1); break;
@@ -675,6 +833,7 @@ document.addEventListener('click',async e=>{
     case 'cyclepet': S.pet.emoji=PETS[(PETS.indexOf(S.pet.emoji)+1)%PETS.length]; break;
     case 'setpet': S.pet.emoji=b.dataset.v; break;
     case 'delarea':
+      if(id==='business'){ alert('Business is built in and cannot be deleted. You can rename it.'); return; }
       if(!confirm('Delete this report? Its tasks will move to "Other" in reports.')) return;
       S.areas=S.areas.filter(a=>a.id!==id); break;
     case 'delreward': S.rewards=S.rewards.filter(r=>r.id!==id); break;
@@ -713,6 +872,10 @@ document.addEventListener('change',e=>{
     }
   } else if(t.id==='pickdate' && t.value){ view.date=t.value; render(); }
   else if(t.id==='pickmdate' && t.value){ view.mdate=t.value; render(); }
+  else if(t.id==='rfrom'||t.id==='rto'){
+    const r=S.range||{from:'',to:''}; if(!r.from) r.from=getRange().from; if(!r.to) r.to=getRange().to;
+    r[t.id==='rfrom'?'from':'to']=t.value; S.range=r; save(); render(); }
+  else if(t.id==='monthstart'){ S.monthStart=Math.max(1,Math.min(28,parseInt(t.value)||1)); save(); render(); }
   else if(t.id==='file'){
     const f=t.files[0]; if(!f) return;
     const r=new FileReader();
@@ -756,9 +919,15 @@ document.addEventListener('submit',e=>{
   } else if(f.id==='routform'){
     const text=document.getElementById('rtext').value.trim(); if(!text) return;
     S.routines.push({id:uid(),text,cat:document.getElementById('rcat').value});
-  } else if(f.classList.contains('blockform')){
-    const text=f.text.value.trim(); if(!text) return;
-    const d=f.dataset.d; (S.coding[d]=S.coding[d]||[]).push({id:uid(),time:f.time.value,text});
+  } else if(f.id==='bizform'){
+    const text=f.elements['text'].value.trim(); if(!text) return;
+    addTask(view.date,text,'business');
+  } else if(f.id==='bizmoneyform'){
+    const amt=parseFloat(f.elements['amount'].value); if(!(amt>0)) return;
+    S.money.push({id:uid(),date:view.date,type:f.elements['type'].value,amount:Math.round(amt*100)/100,note:f.elements['note'].value.trim(),biz:true});
+  } else if(f.id==='goalform'){
+    const text=f.elements['text'].value.trim(); if(!text) return;
+    weekGoals(mondayOf(view.date)).push({id:uid(),text,target:Math.max(1,parseInt(f.elements['target'].value)||1),count:0});
   } else if(f.id==='healthform'){
     const h=document.getElementById('hh').value, w=+document.getElementById('hw').value, d=document.getElementById('hd').value;
     if(h) S.height=h;
@@ -771,7 +940,7 @@ document.addEventListener('submit',e=>{
     S.areas.splice(S.areas.length-1,0,{id:'a'+uid(),name,emoji:document.getElementById('aemoji').value.trim()||'⭐',color:PALETTE[S.areas.length%PALETTE.length],metrics:[]});
   } else if(f.id==='moneyform'){
     const amt=parseFloat(f.elements['amount'].value); if(!(amt>0)) return;
-    S.money.push({id:uid(),date:view.mdate,type:f.elements['type'].value,amount:Math.round(amt*100)/100,note:f.elements['note'].value.trim()});
+    S.money.push({id:uid(),date:view.mdate,type:f.elements['type'].value,amount:Math.round(amt*100)/100,note:f.elements['note'].value.trim(),biz:false});
   } else if(f.id==='rwform'){
     const name=document.getElementById('rwname').value.trim(); if(!name) return;
     S.rewards.push({id:uid(),name,pct:Math.max(1,Math.min(100,+document.getElementById('rwpct').value||80))});
