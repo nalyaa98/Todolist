@@ -6,7 +6,7 @@
 <title>My Daily Planner</title>
 <style>
 :root{--bg:#f6f4fb;--card:#fff;--text:#1f2233;--muted:#6f7488;--line:#e7e5f0;--accent:#7c6cf0;--good:#12a38a;--bad:#d9455f}
-@media (prefers-color-scheme:dark){:root{--bg:#14151e;--card:#1d1f2b;--text:#eceef6;--muted:#9a9fb4;--line:#2c2f40;--accent:#9a8ff7}}
+:root[data-theme=dark]{--bg:#14151e;--card:#1d1f2b;--text:#eceef6;--muted:#9a9fb4;--line:#2c2f40;--accent:#9a8ff7;color-scheme:dark}
 *{box-sizing:border-box}
 body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--text);line-height:1.45}
 .wrap{max-width:900px;margin:0 auto;padding:16px 16px 60px}
@@ -79,10 +79,14 @@ th:first-child,td:first-child{text-align:left}
   <h1>📒 My Daily Planner</h1>
   <div class="sub">Daily to-do · weekly report · rewards · business · money · BMI</div>
   <div class="mini noprint" id="hdrsync"></div>
+  <div class="row noprint" style="margin:8px 0"><span class="mini">Screen:</span>
+    <button class="btn sm" data-act="theme" data-v="light">⚪ White</button>
+    <button class="btn sm" data-act="theme" data-v="dark">⚫ Black</button></div>
   <nav class="noprint">
     <button data-tab="today">✅ Today</button>
     <button data-tab="week">📊 Week Report</button>
     <button data-tab="business">🚀 Business</button>
+    <button data-tab="content">🎬 Content</button>
     <button data-tab="health">⚖️ Health / BMI</button>
     <button data-tab="money">💰 Money</button>
     <button data-tab="settings">⚙️ Customize</button>
@@ -106,6 +110,16 @@ const KEY = 'myDailyPlannerV1';
 const SYNC_KEY = 'myDailyPlannerSyncV1';
 const PETS = ['🐰','🐱','🐻','🐥','🦊','🐼','🐶','🐸','🦄','🐧'];
 const PALETTE = ['#0f9d82','#e08a1e','#d9455f','#4c6ef5','#a855f7','#0ea5e9','#e11d8f','#65a30d'];
+
+/* ---------- theme ---------- */
+const THEME_KEY='myDailyPlannerTheme';
+function setTheme(t){
+  document.documentElement.dataset.theme=t;
+  try{ localStorage.setItem(THEME_KEY,t); }catch(e){}
+  document.querySelectorAll('[data-act=theme]').forEach(b=>b.classList.toggle('p',b.dataset.v===t));
+}
+let savedTheme; try{ savedTheme=localStorage.getItem(THEME_KEY); }catch(e){}
+setTheme(savedTheme||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'));
 
 /* ---------- helpers ---------- */
 const pad = n => String(n).padStart(2,'0');
@@ -182,6 +196,8 @@ function normalize(s){
     const at=s.areas.findIndex(a=>a.id==='other');
     s.areas.splice(at<0?s.areas.length:at,0,defAreas().find(a=>a.id==='business'));
   }
+  if(!Array.isArray(s.posts)) s.posts=[];
+  if(!s.areas.some(a=>a.id==='content')) s.areas.unshift(defAreas().find(a=>a.id==='content'));
   if(!s.monthStart) s.monthStart=1;
   s.money.forEach(m=>{ m.biz=!!m.biz; });
   return s;
@@ -213,7 +229,9 @@ function addTask(k,text,cat){
   text=text.trim(); if(!text) return;
   getDay(k).tasks.push({id:uid(),text,cat,done:false});
 }
-const dayComplete = k => { const d=S.days[k]; return !!d && d.tasks.length>0 && d.tasks.every(t=>t.done); };
+const SEPARATE=['content','business'];
+const isDaily = t => !SEPARATE.includes(t.cat);
+const dayComplete = k => { const t=((S.days[k]||{}).tasks||[]).filter(isDaily); return t.length>0 && t.every(x=>x.done); };
 function streak(){
   let k=todayKey(); if(!dayComplete(k)) k=addDays(k,-1);
   let n=0; while(dayComplete(k)){ n++; k=addDays(k,-1); }
@@ -301,10 +319,10 @@ function weekBlock(k){
     <div class="mini" style="margin-top:8px">${msg}</div></div>`;
 }
 function areaOpts(sel){
-  return S.areas.map(a=>`<option value="${esc(a.id)}" ${a.id===sel?'selected':''}>${esc(a.emoji)} ${esc(a.name)}</option>`).join('');
+  return S.areas.filter(a=>!SEPARATE.includes(a.id)).map(a=>`<option value="${esc(a.id)}" ${a.id===sel?'selected':''}>${esc(a.emoji)} ${esc(a.name)}</option>`).join('');
 }
 function renderToday(){
-  const k=view.date, day=getDay(k), tasks=day.tasks;
+  const k=view.date, day=getDay(k), tasks=day.tasks.filter(isDaily);
   const done=tasks.filter(t=>t.done).length, pct=tasks.length?Math.round(done/tasks.length*100):0;
   const order=S.areas.map(a=>a.id);
   const sorted=[...tasks].sort((a,b)=>order.indexOf(normCat(a.cat))-order.indexOf(normCat(b.cat)));
@@ -319,7 +337,7 @@ function renderToday(){
         <button class="btn sm" title="Delete" data-act="del" data-id="${t.id}">✕</button>
       </span>
     </div>`; }).join('');
-  const rout=S.routines.map(r=>{ const a=area(r.cat); return `
+  const rout=S.routines.filter(isDaily).map(r=>{ const a=area(r.cat); return `
     <div class="task"><span class="t">${esc(r.text)}</span>
     <span class="chip" style="background:${esc(a.color)}">${esc(a.name)}</span>
     <button class="btn sm" data-act="delroutine" data-id="${r.id}">✕</button></div>`; }).join('')
@@ -383,15 +401,14 @@ function bmiInfo(w,h){
   return {b,c,col};
 }
 function rewardsHTML(mon,W){
-  const claimed=(S.weeks[mon]||{}).claimed||{};
+  const R=S.weeks[mon]||{}, choice=R.choice||{};
   const list=[...S.rewards].sort((a,b)=>a.pct-b.pct).map(r=>{
-    const ok=W.total>0&&W.pct>=r.pct;
-    return `<div class="task"><span style="font-size:1.3rem">${ok?'🎁':'🔒'}</span>
-      <span class="t">${esc(r.name)} <span class="mini">(reach ${r.pct}%)</span></span>
-      ${ok?`<label class="noprint"><input type="checkbox" data-claim="${r.id}" ${claimed[r.id]?'checked':''}> Claimed</label>`:''}</div>`;
+    const ok=W.total>0&&W.pct>=r.pct, c=choice[r.id]||((R.claimed||{})[r.id]?'reward':'');
+    return `<div class="arow"><b>Target ${r.pct}%</b> <span class="${ok?'in':'out'}">${ok?'Reached':'Not reached yet'}</span>
+      <label style="display:block"><input type="radio" name="c${r.id}" data-choice="${r.id}" value="reward" ${c==='reward'?'checked':''}> 🎁 Reward: ${esc(r.name)}</label>
+      <label style="display:block"><input type="radio" name="c${r.id}" data-choice="${r.id}" value="penalty" ${c==='penalty'?'checked':''}> ⚠️ Penalty: ${r.penalty?esc(r.penalty):'<span class="mini">add yours in Customize</span>'}</label></div>`;
   }).join('') || '<div class="empty">No rewards yet. Add some in the Customize tab.</div>';
-  const trophy=(W.total>0&&W.pct===100)?'<div style="font-size:1.1rem;margin-bottom:6px">🏆 <b>Perfect week!</b></div>':'';
-  return `<div class="card"><h2>🎁 Weekly rewards</h2>${trophy}${list}</div>`;
+  return `<div class="card"><h2>🎁 Reward or ⚠️ penalty</h2>${list}</div>`;
 }
 function renderWeek(){
   const mon=view.week, sun=addDays(mon,6), W=weekData(mon);
@@ -568,6 +585,26 @@ function renderBusiness(){
   </div>`;
 }
 
+/* ---------- Content creator ---------- */
+const STAGES=['Idea','Filmed','Edited','Posted'];
+function renderContent(){
+  const k=view.date, tasks=getDay(k).tasks.filter(t=>t.cat==='content');
+  const rows=tasks.map(t=>`<div class="task ${t.done?'done':''}"><input type="checkbox" data-id="${t.id}" ${t.done?'checked':''}><span class="t">${esc(t.text)}</span>
+    <span class="acts"><button class="btn sm" title="Copy to tomorrow" data-act="tomorrow" data-id="${t.id}">⧉</button><button class="btn sm" title="Repeat every day" data-act="daily" data-id="${t.id}">🔁</button><button class="btn sm" title="Delete" data-act="del" data-id="${t.id}">✕</button></span></div>`).join('')||'<div class="empty">No content to-dos for this day.</div>';
+  const rout=S.routines.filter(r=>r.cat==='content').map(r=>`<div class="task"><span class="t">🔁 ${esc(r.text)}</span><button class="btn sm" data-act="delroutine" data-id="${r.id}">✕</button></div>`).join('');
+  const posts=S.posts.map(p=>`<div class="task"><span class="t">${esc(p.title)} <span class="mini">${esc(p.platform)}</span></span>
+    <select data-post="${p.id}">${STAGES.map(x=>`<option ${x===p.stage?'selected':''}>${x}</option>`).join('')}</select>
+    <button class="btn sm" data-act="delpost" data-id="${p.id}">✕</button></div>`).join('')||'<div class="empty">No content ideas yet. Add your first one above.</div>';
+  return `<div class="card"><div class="row between"><div><h2 style="margin:0">🎬 Content to-do</h2><span class="mini">${nice(k)}</span></div>
+    <div class="row"><button class="btn sm" data-act="prevday">◀</button><input type="date" id="pickdate" value="${k}"><button class="btn sm" data-act="nextday">▶</button><button class="btn sm" data-act="gotoday">Today</button></div></div>
+    <form id="contentform" class="row" style="margin:12px 0"><input type="text" name="text" class="grow" placeholder="e.g. Film one video" autocomplete="off"><button class="btn p">Add</button></form>
+    ${rows}${rout?'<h3>Repeats every day</h3>'+rout:''}</div>
+  <div class="card"><h2>💡 Content plan</h2>
+    <form id="postform" class="row" style="margin-bottom:10px"><input type="text" name="title" class="grow" placeholder="Video or post title" autocomplete="off">
+    <select name="platform"><option>TikTok</option><option>Instagram</option><option>YouTube</option><option>Facebook</option><option>Other</option></select><button class="btn">Add idea</button></form>
+    ${posts}</div>`;
+}
+
 /* ---------- Health ---------- */
 function renderHealth(){
   const ws=[...S.weights].sort((a,b)=>a.date.localeCompare(b.date));
@@ -615,7 +652,7 @@ const inScope = (m,scope) => scope==='biz' ? !!m.biz : scope==='personal' ? !m.b
 function sumMoney(from,to,scope){
   let inc=0, out=0;
   S.money.forEach(m=>{
-    if(m.date>=from && m.date<=to && inScope(m,scope||'all')){ if(m.type==='in') inc+=m.amount; else out+=m.amount; }
+    if(m.date>=from && m.date<=to && inScope(m,scope||'all')){ if(m.type==='in') inc+=m.amount; else if(m.type==='out') out+=m.amount; }
   });
   return {inc,out,net:inc-out};
 }
@@ -643,8 +680,8 @@ function sumBlock(title,from,to){
 }
 function entryRows(list,del,showDate){
   return list.slice().sort((a,b)=>a.date.localeCompare(b.date)).map(m=>`
-    <div class="task"><span class="t">${showDate?'<span class="mini">'+esc(short(m.date))+' · </span>':''}${esc(m.note||(m.type==='in'?'Earned':'Spent'))}</span>
-      <span class="${m.type}">${m.type==='in'?'+':'−'} ${esc(money(m.amount))}</span>
+    <div class="task"><span class="t">${showDate?'<span class="mini">'+esc(short(m.date))+' · </span>':''}${(m.acct?'<span class="mini">'+esc(m.acct)+' · </span>':'')+esc(m.note||{in:'Money in',out:'Money out',pay:'Card payment'}[m.type])}</span>
+      <span class="${m.type}">${m.type==='in'?'+':m.type==='pay'?'Paid':'−'} ${esc(money(m.amount))}</span>
       ${del?`<button class="btn sm noprint" data-act="delmoney" data-id="${m.id}">✕</button>`:''}</div>`).join('');
 }
 function moneyCard(dates){
@@ -670,7 +707,7 @@ function renderMoney(){
   S.money.forEach(m=>{
     if(m.date<rg.from||m.date>rg.to) return;
     const o=byDay[m.date]=byDay[m.date]||{inc:0,out:0};
-    if(m.type==='in') o.inc+=m.amount; else o.out+=m.amount;
+    if(m.type==='in') o.inc+=m.amount; else if(m.type==='out') o.out+=m.amount;
   });
   const dayRows=Object.keys(byDay).sort().map(d=>`<tr><td>${esc(nice(d))}</td><td class="in">${byDay[d].inc?esc(money(byDay[d].inc)):'–'}</td><td class="out">${byDay[d].out?esc(money(byDay[d].out)):'–'}</td></tr>`).join('');
   return `
@@ -685,6 +722,7 @@ function renderMoney(){
       </div>
     </div>
     <div class="mini" style="margin-top:6px">Personal money. Business money goes in the 🚀 Business tab, and both are counted in the totals below.</div>
+    <h3>Cash or other</h3>
     <form id="moneyform" class="row noprint" style="margin:14px 0">
       <select name="type"><option value="out">🔴 Spent</option><option value="in">🟢 Earned</option></select>
       <input type="number" name="amount" step="0.01" min="0" placeholder="Amount" style="width:120px" required>
@@ -697,6 +735,7 @@ function renderMoney(){
       <span><span class="in">Earned ${esc(money(dt.inc))}</span> · <span class="out">Spent ${esc(money(dt.out))}</span></span>
     </div>
   </div>
+  ${acctCards(k)}
   ${sumBlock('📅 This week (Mon – Sun)',mon,sun)}
   ${sumBlock('🗓 This month',mb[0],mb[1])}
   <div class="card">
@@ -717,6 +756,24 @@ function renderMoney(){
   </div><div class="mini" style="margin-top:6px">Example: type 25 and “This month” runs from the 25th to the 24th of the next month.</div></div>`;
 }
 
+const ACCTS=['ASB','Tabung Haji','Shopee','TNGo','Maybank','BSN Credit Card'];
+function acctCards(k){
+  return '<div class="days" style="margin-bottom:14px">'+ACCTS.map(a=>{
+    const card=a==='BSN Credit Card', second=card?'pay':'in';
+    const sum=(type,day)=>S.money.filter(m=>m.acct===a&&m.type===type&&(!day||m.date===day)).reduce((n,m)=>n+m.amount,0);
+    const total=card?sum('out')-sum('pay'):sum('in')-sum('out');
+    return `<div class="card" style="margin:0"><h2>${a}</h2>
+      <div class="mini">This day: <span class="out">out ${esc(money(sum('out',k)))}</span> · <span class="in">${card?'paid':'in'} ${esc(money(sum(second,k)))}</span></div>
+      <div style="margin:4px 0 8px">${card?'Still to pay':'Total in − out'}: <b>${esc(money(total))}</b></div>
+      <form id="acctform" data-acct="${a}" class="row noprint">
+        <input type="number" name="amount" step="0.01" min="0.01" placeholder="Amount" style="width:100%" required>
+        <input type="text" name="note" class="grow" placeholder="Note (optional)" autocomplete="off">
+        <button class="btn sm" value="out">${card?'Card out':'Money out'}</button>
+        <button class="btn sm p" value="${second}">${card?'Pay BSN':'Money in'}</button>
+      </form></div>`;
+  }).join('')+'</div>';
+}
+
 /* ---------- Customize ---------- */
 function renderSettings(){
   const pets=PETS.map(p=>`<button data-act="setpet" data-v="${p}" class="${p===S.pet.emoji?'on':''}">${p}</button>`).join('');
@@ -726,11 +783,12 @@ function renderSettings(){
       <input type="text" class="grow" data-area="${esc(a.id)}" data-f="name" value="${esc(a.name)}" placeholder="Report name">
       <input type="color" data-area="${esc(a.id)}" data-f="color" value="${esc(a.color)}">
       <input type="text" class="grow" data-area="${esc(a.id)}" data-f="metrics" value="${esc(a.metrics.join(', '))}" placeholder="Numbers to track, e.g. Posts, Videos">
-      ${(a.id==='other'||a.id==='business')?'':`<button class="btn sm" data-act="delarea" data-id="${esc(a.id)}">✕</button>`}
+      ${(a.id==='other'||SEPARATE.includes(a.id))?'':`<button class="btn sm" data-act="delarea" data-id="${esc(a.id)}">✕</button>`}
     </div>`).join('');
   const rewards=S.rewards.map(r=>`
     <div class="arow row">
       <input type="text" class="grow" data-rw="${r.id}" data-f="name" value="${esc(r.name)}" placeholder="Reward">
+      <input type="text" class="grow" data-rw="${r.id}" data-f="penalty" value="${esc(r.penalty||'')}" placeholder="My penalty if not reached">
       <label class="lbl">at <input type="number" min="1" max="100" data-rw="${r.id}" data-f="pct" value="${r.pct}" style="width:76px"> %</label>
       <button class="btn sm" data-act="delreward" data-id="${r.id}">✕</button>
     </div>`).join('') || '<div class="empty">No rewards yet.</div>';
@@ -748,11 +806,12 @@ function renderSettings(){
       <button class="btn" type="submit">Add report</button>
     </form>
   </div>
-  <div class="card"><h2>🎁 Weekly rewards</h2>
-    <div class="mini" style="margin-bottom:8px">Reach this percentage of your tasks done in a week to unlock the reward.</div>
+  <div class="card"><h2>🎁 Rewards and penalties</h2>
+    <div class="mini" style="margin-bottom:8px">Reach this percentage of your tasks done in a week to earn the reward. Write your own penalty beside each one, then choose on the Week Report tab.</div>
     ${rewards}
     <form id="rwform" class="row" style="margin-top:12px">
       <input type="text" class="grow" id="rwname" placeholder="e.g. Buy a new book 📚" autocomplete="off">
+      <input type="text" class="grow" id="rwpen" placeholder="My penalty" autocomplete="off">
       <label class="lbl">at <input type="number" min="1" max="100" id="rwpct" value="80" style="width:76px"> %</label>
       <button class="btn" type="submit">Add reward</button>
     </form>
@@ -777,7 +836,7 @@ function renderSettings(){
 function render(){
   document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.tab===view.tab));
   const app=document.getElementById('app');
-  app.innerHTML = view.tab==='today'?renderToday():view.tab==='week'?renderWeek():view.tab==='business'?renderBusiness():view.tab==='health'?renderHealth():view.tab==='money'?renderMoney():renderSettings();
+  app.innerHTML = view.tab==='today'?renderToday():view.tab==='week'?renderWeek():view.tab==='business'?renderBusiness():view.tab==='content'?renderContent():view.tab==='health'?renderHealth():view.tab==='money'?renderMoney():renderSettings();
 }
 
 document.querySelector('nav').addEventListener('click',e=>{
@@ -790,6 +849,7 @@ document.addEventListener('click',async e=>{
   const act=b.dataset.act, id=b.dataset.id, k=view.date;
   const day=S.days[k]; const task=day&&day.tasks.find(t=>t.id===id);
   switch(act){
+    case 'theme': setTheme(b.dataset.v); return;
     case 'prevday': view.date=addDays(k,-1); break;
     case 'nextday': view.date=addDays(k,1); break;
     case 'gotoday': view.date=todayKey(); break;
@@ -801,12 +861,12 @@ document.addEventListener('click',async e=>{
     case 'delroutine': S.routines=S.routines.filter(r=>r.id!==id); break;
     case 'copyprev':{
       const prev=(S.days[addDays(k,-1)]||{tasks:[]}).tasks, cur=getDay(k);
-      prev.forEach(t=>{ if(!cur.tasks.some(x=>x.text===t.text)) cur.tasks.push({id:uid(),text:t.text,cat:t.cat,done:false}); });
+      prev.filter(isDaily).forEach(t=>{ if(!cur.tasks.some(x=>x.text===t.text)) cur.tasks.push({id:uid(),text:t.text,cat:t.cat,done:false}); });
       break;}
     case 'copyto':{
       const to=document.getElementById('copyto').value; if(!to) return;
       const dest=getDay(to);
-      getDay(k).tasks.forEach(t=>{ if(!dest.tasks.some(x=>x.text===t.text)) dest.tasks.push({id:uid(),text:t.text,cat:t.cat,done:false}); });
+      getDay(k).tasks.filter(isDaily).forEach(t=>{ if(!dest.tasks.some(x=>x.text===t.text)) dest.tasks.push({id:uid(),text:t.text,cat:t.cat,done:false}); });
       view.date=to; break;}
     case 'prevweek': view.week=addDays(view.week,-7); break;
     case 'nextweek': view.week=addDays(view.week,7); break;
@@ -825,6 +885,7 @@ document.addEventListener('click',async e=>{
       const cur=weekGoals(mondayOf(k)), prev=((S.weeks[addDays(mondayOf(k),-7)]||{}).goals)||[];
       prev.forEach(g=>{ if(!cur.some(x=>x.text===g.text)) cur.push({id:uid(),text:g.text,target:g.target,count:0}); });
       break;}
+    case 'delpost': S.posts=S.posts.filter(p=>p.id!==id); break;
     case 'delweight': S.weights=S.weights.filter(w=>w.id!==id); break;
     case 'prevm': view.mdate=addDays(view.mdate,-1); break;
     case 'nextm': view.mdate=addDays(view.mdate,1); break;
@@ -833,7 +894,7 @@ document.addEventListener('click',async e=>{
     case 'cyclepet': S.pet.emoji=PETS[(PETS.indexOf(S.pet.emoji)+1)%PETS.length]; break;
     case 'setpet': S.pet.emoji=b.dataset.v; break;
     case 'delarea':
-      if(id==='business'){ alert('Business is built in and cannot be deleted. You can rename it.'); return; }
+      if(id==='business'||id==='content'){ alert('This report is built in and cannot be deleted. You can rename it.'); return; }
       if(!confirm('Delete this report? Its tasks will move to "Other" in reports.')) return;
       S.areas=S.areas.filter(a=>a.id!==id); break;
     case 'delreward': S.rewards=S.rewards.filter(r=>r.id!==id); break;
@@ -858,9 +919,30 @@ document.addEventListener('click',async e=>{
   save(); render();
 });
 
+document.addEventListener('submit',e=>{
+  const f=e.target;
+  if(!['contentform','postform','acctform'].includes(f.id)) return;
+  e.preventDefault();
+  if(f.id==='contentform') addTask(view.date,f.elements.text.value,'content');
+  else if(f.id==='postform'){
+    const title=f.elements.title.value.trim(); if(!title) return;
+    S.posts.push({id:uid(),title,platform:f.elements.platform.value,stage:'Idea'});
+  } else {
+    const amount=parseFloat(f.elements.amount.value); if(!(amount>0)) return;
+    S.money.push({id:uid(),date:view.mdate,acct:f.dataset.acct,type:(e.submitter&&e.submitter.value)||'out',amount,note:f.elements.note.value.trim(),biz:false});
+  }
+  save(); render();
+});
+
 document.addEventListener('change',e=>{
   const t=e.target;
-  if(t.dataset.claim){
+  if(t.dataset.post){
+    const p=S.posts.find(x=>x.id===t.dataset.post); if(p){ p.stage=t.value; save(); }
+  } else if(t.dataset.choice){
+    const w=S.weeks[view.week]=S.weeks[view.week]||{};
+    w.choice=w.choice||{}; w.choice[t.dataset.choice]=t.value;
+    save(); if(t.value==='reward') burst(); render();
+  } else if(t.dataset.claim){
     const w=S.weeks[view.week]=S.weeks[view.week]||{};
     w.claimed=w.claimed||{}; w.claimed[t.dataset.claim]=t.checked;
     save(); if(t.checked) burst(); render();
@@ -914,6 +996,7 @@ document.addEventListener('input',e=>{
 
 document.addEventListener('submit',e=>{
   e.preventDefault(); const f=e.target;
+  if(['contentform','postform','acctform'].includes(f.id)) return;
   if(f.id==='addform'){
     addTask(view.date,document.getElementById('newtext').value,document.getElementById('newcat').value);
   } else if(f.id==='routform'){
@@ -943,7 +1026,7 @@ document.addEventListener('submit',e=>{
     S.money.push({id:uid(),date:view.mdate,type:f.elements['type'].value,amount:Math.round(amt*100)/100,note:f.elements['note'].value.trim(),biz:false});
   } else if(f.id==='rwform'){
     const name=document.getElementById('rwname').value.trim(); if(!name) return;
-    S.rewards.push({id:uid(),name,pct:Math.max(1,Math.min(100,+document.getElementById('rwpct').value||80))});
+    S.rewards.push({id:uid(),name,penalty:document.getElementById('rwpen').value.trim(),pct:Math.max(1,Math.min(100,+document.getElementById('rwpct').value||80))});
   }
   save(); render();
   const nt=document.getElementById('newtext'); if(nt&&f.id==='addform') nt.focus();
